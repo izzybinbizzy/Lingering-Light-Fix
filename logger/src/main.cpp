@@ -39,6 +39,9 @@ namespace
 	std::unordered_map<const void*, Watched> gWatched;
 	std::atomic<std::size_t>                 gWatchedCount{ 0 };
 	std::atomic<std::uint64_t>               gLogged{ 0 };
+	// held drops left unwatched while the list was full: said once until the next save, counted on the save line
+	std::atomic<std::uint64_t> gUnwatched{ 0 };
+	std::atomic<bool>          gFullSaid{ false };
 
 	[[nodiscard]] std::string Name(const RE::NiAVObject* a_object)
 	{
@@ -141,9 +144,14 @@ namespace
 				}
 				const auto       what = std::format("{} (dropped at {} while {} surface(s) listed it)", Describe(light), a_site, Surfaces(light));
 				std::scoped_lock lock{ gLock };
-				if (gWatched.size() < kMaxWatched) {
+				if (gWatched.size() < kMaxWatched || gWatched.contains(light)) {
 					gWatched.insert_or_assign(light, Watched{ what, Clock::now() });
 					gWatchedCount.store(gWatched.size(), std::memory_order_release);
+				} else {
+					gUnwatched.fetch_add(1, std::memory_order_relaxed);
+					if (!gFullSaid.exchange(true)) {
+						SKSE::log::warn("{} held lights are watched already: further ones are not, until some are let go - {}", kMaxWatched, what);
+					}
 				}
 			}
 		} catch (...) {
@@ -286,7 +294,9 @@ namespace
 				for (const auto& line : held) {
 					SKSE::log::info("{}", line);
 				}
-				SKSE::log::info("saved: {} left-over light(s) let go since the last save, {} still held now", gLogged.exchange(0), held.size());
+				SKSE::log::info("saved: {} left-over light(s) let go since the last save, {} still held now, {} held drop(s) not watched (the list was full)",
+					gLogged.exchange(0), held.size(), gUnwatched.exchange(0));
+				gFullSaid.store(false);
 			}
 		} catch (...) {
 		}

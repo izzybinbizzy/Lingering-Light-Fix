@@ -41,4 +41,6 @@ every plugin has loaded it hooks the same two erase calls, in front of the fix, 
 writes `LingeringLightLogger.log`: each light the scene drops while surfaces still list it and something else still holds
 it for half a second or more - its name, its node, the reference and plugin it belongs to, its place, radius and color,
 how many surfaces listed it - with how long it stayed and the modules on the call stack that let go of it; at each save,
-the lights still held. It changes nothing in the game. Same requirements and game builds as the fix.
+the lights still held. It changes nothing in the game, but adds work to each removal of a light something still holds
+(the description is written there), so it is installed only while a report is looked into. Same requirements and game
+builds as the fix.
