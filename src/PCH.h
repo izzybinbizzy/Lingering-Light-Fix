@@ -1,4 +1,4 @@
-// Floor Light Fix - SKSE plugin
+// Lingering Light Fix - SKSE plugin
 // Copyright (C) 2026 izzydoingit
 // GPL-3.0-or-later; see LICENSE.
 //
@@ -8,11 +8,7 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
+// the std names the shared RuntimeGuard.h uses (it includes none of its own)
 #include <format>
 #include <string>
 #include <string_view>
-#include <utility>

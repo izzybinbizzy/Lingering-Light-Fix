@@ -15,13 +15,15 @@ reviews:
   path_instructions:
     - path: "src/**"
       instructions: >-
-        SKSE plugin for Skyrim Anniversary Edition (1.6.1170) built on CommonLibSSE-NG. It hooks two call sites
-        inside the game's own light passes. Check that each site is verified before anything is written there, that
-        nothing is installed on a runtime whose addresses were not read, that the hook path cannot throw, allocate or
-        block, that every pointer from the game is null-checked, and that nothing runs on a timer or every frame.
+        SKSE plugin for Skyrim SE / AE (1.5.97, 1.6.1170 and 1.7.104) built on CommonLibSSE-NG. It hooks the game's
+        calls onto a light array's erase inside its own light passes, and Character's Set3D (vtable slot 0x6C) to put
+        out a casting light whose caster's body went. Check that each call site is verified before anything is written
+        there, that nothing is installed on a runtime whose addresses were not read, that the hook paths cannot throw,
+        allocate or block on a loader or job thread, that every pointer from the game is null-checked, that game objects
+        are touched only on the main thread, and that nothing runs on a timer or every frame.
     - path: "tests/**"
       instructions: >-
-        Off-game tests of the game-free code in src/SiteMath.h. Check that every case is meaningful and that the run
-        fails when fewer checks ran than its floor.
+        Off-game tests of the game-free code in src/FloorLightMath.h (checked by src/FloorLightChecks.h). Check that
+        every case is meaningful and that the run fails when fewer checks ran than its floor.
 chat:
   auto_reply: true
