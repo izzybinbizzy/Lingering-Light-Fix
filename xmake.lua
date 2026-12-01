@@ -1,5 +1,6 @@
 -- Lingering Light Fix - SKSE plugin. GPL-3.0-or-later, see LICENSE.
--- Two call-site hooks: before the scene erases a light from its active lists, the game's own ClearGeometries runs on it.
+-- Call hooks on the scene's light erase (the game's own ClearGeometries runs first) and Character's Set3D (a casting light
+-- put out when its caster's body goes).
 set_xmakever("3.0.0")
 set_project("LingeringLightFix")
 set_version("1.0.0")

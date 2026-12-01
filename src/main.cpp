@@ -7,6 +7,7 @@
 #include "PCH.h"
 
 #include "FloorLightFix.h"
+#include "FloorLightMath.h"
 #include "RuntimeGuard.h"
 
 #include <algorithm>
@@ -114,8 +115,14 @@ namespace
 				gSaveLoading.store(false, std::memory_order_release);
 				break;
 			case SKSE::MessagingInterface::kSaveGame:
-				SKSE::log::info("saved: {} light(s) taken off the floors, {} casting light(s) put out since the last save",
-					FloorLightFix::Installed() ? FloorLightFix::TakeCleared() : 0, gCastOut.exchange(0));
+				if (FloorLightFix::Installed()) {
+					SKSE::log::info("saved: {} light(s) taken off the floors, {} casting light(s) put out since the last save",
+						FloorLightFix::TakeCleared(), gCastOut.exchange(0));
+				} else {
+					// the floor fix went in from another copy, or not at all: a 0 here would read as a fix that did nothing
+					SKSE::log::info("saved: {} casting light(s) put out since the last save (the floor fix is not in from this plugin)",
+						gCastOut.exchange(0));
+				}
 				break;
 			default:
 				break;
@@ -138,9 +145,15 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 			return true;
 		}
 		FloorLightFix::Install();
-		REL::Relocation<std::uintptr_t> character{ RE::VTABLE_Character[0] };
-		Set3D::original = REL::Relocation<decltype(&Set3D::Thunk)>{ character.write_vfunc(0x6C, Set3D::Thunk) };
-		SKSE::log::info("casting lights: watching every character's body leaving");
+		// the casting-light hook only on the builds whose code was read, as the erase hooks: on any other build the plugin changes
+		// nothing and makes no Address Library lookup
+		if (const auto game = REL::Module::get().version(); FloorLightMath::SitesRead(game[0], game[1], game[2])) {
+			REL::Relocation<std::uintptr_t> character{ RE::VTABLE_Character[0] };
+			Set3D::original = REL::Relocation<decltype(&Set3D::Thunk)>{ character.write_vfunc(0x6C, Set3D::Thunk) };
+			SKSE::log::info("casting lights: watching every character's body leaving");
+		} else {
+			SKSE::log::info("casting lights not watched: Skyrim 1.5.97, 1.6.1170 and 1.7.104 were read, and this game is {}", game.string("."));
+		}
 		if (const auto* messaging = SKSE::GetMessagingInterface()) {
 			static_cast<void>(messaging->RegisterListener(OnMessage));
 		}

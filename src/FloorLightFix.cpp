@@ -1,4 +1,4 @@
-// The Floor Light Fix, shared by our lighting mods (master: Tools\Shared Plugin Code, every copy kept equal by shared code sync.py)
+// The Floor Light Fix module of Lingering Light Fix (master: Tools\Shared Plugin Code, every copy kept equal by shared code sync.py)
 // Copyright (C) 2026 izzydoingit
 // GPL-3.0-or-later; see LICENSE.
 //
