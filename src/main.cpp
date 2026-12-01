@@ -1,70 +1,127 @@
-// Floor Light Fix - SKSE plugin
+// Lingering Light Fix - SKSE plugin
 // Copyright (C) 2026 izzydoingit
 // GPL-3.0-or-later; see LICENSE.
 //
-// The game erases a light from the scene's active list in two places without taking it off the floors it lit; only the light's
-// destructor does that, so while anything else still holds the light the floors keep drawing it. Before each of those erases this
-// calls the game's own ClearGeometries, the call the same pass already makes for a hidden light.
+// The plugin: the Floor Light Fix module (FloorLightFix.h - what it does and why), and a casting light left up when its caster's
+// body goes (below). At each save one log line with how many lights each took out since the last one.
 #include "PCH.h"
 
+#include "FloorLightFix.h"
 #include "RuntimeGuard.h"
-#include "SiteMath.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
 
 namespace
 {
-	using Lights = RE::BSTArray<RE::NiPointer<RE::BSLight>>;
-	namespace Game = SiteMath::Game1170;
+	using Light = RE::NiPointer<RE::BSLight>;
 
-	REL::Relocation<void(RE::BSLight*)> gClearGeometries{};
+	// between a save's pre-load and its post-load: the old world's casting lights go with that world, so none is held past the load
+	std::atomic<bool>          gSaveLoading{ false };
+	std::atomic<std::uint64_t> gCastOut{ 0 };
 
-	// both sites were checked to be the game's own call onto the same erase, so one thunk and one original serve both
-	struct Erase
+	// the light out of the scene by its NiLight, the engine's own removal (a light Open Shaders' Promote made a shadow caster stays when
+	// removed by its BSLight); one still in the add queue, which the lookup by NiLight does not search, goes by its BSLight
+	void TakeOff(RE::ShadowSceneNode* a_scene, const Light& a_light)
 	{
-		static void Thunk(Lights* a_array, std::uint32_t a_index, std::uint32_t a_count)
+		bool queued = false;
 		{
-			// every light the erase takes, though both sites pass a count of 1 (read in the exe); no C++ exception may leave a hook
-			// (a fault inside the game's own call is not one, and passes this catch)
-			try {
-				if (a_array) {
-					const auto [first, last] = SiteMath::ErasedRange(a_index, a_count, a_array->size());
-					for (auto i = first; i < last; ++i) {
-						if (auto* light = (*a_array)[i].get(); light && !light->geomList.empty()) {
-							gClearGeometries(light);
-						}
-					}
+			auto&                     data = a_scene->GetRuntimeData();
+			const RE::BSSpinLockGuard guard(data.lightQueueLock);
+			queued = std::ranges::any_of(data.lightQueueAdd, [&](const Light& a_one) { return a_one.get() == a_light.get(); });
+		}
+		if (auto* light = a_light->light.get(); light && !queued) {
+			a_scene->RemoveLight(light);
+		} else {
+			a_scene->RemoveLight(a_light);
+		}
+	}
+
+	// main thread: a body back before this ran with a caster holding the light again keeps it; otherwise out of the scene, then let go
+	void PutOut(RE::FormID a_id, const Light& a_light)
+	{
+		auto*      actor = RE::TESForm::LookupByID<RE::Actor>(a_id);
+		const auto held = [&](const RE::ActorMagicCaster* a_caster) { return a_caster && a_caster->light.get() == a_light.get(); };
+		if (actor && actor->Is3DLoaded() && std::ranges::any_of(actor->GetActorRuntimeData().magicCasters, held)) {
+			return;
+		}
+		if (auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]) {
+			TakeOff(scene, a_light);
+			gCastOut.fetch_add(1, std::memory_order_relaxed);
+		}
+		if (actor) {
+			for (auto* caster : actor->GetActorRuntimeData().magicCasters) {
+				if (held(caster)) {
+					caster->light.reset();
 				}
-			} catch (...) {
 			}
-			original(a_array, a_index, a_count);
+		}
+	}
+
+	// a body that goes mid-cast (a summon running out, Disable, its cell unloading) leaves its caster's casting light in the scene, lighting
+	// the ground where nobody is. Any thread: the caster slots are read straight off the actor, the work goes to one main-thread task
+	void Left(RE::Character* a_actor) noexcept
+	{
+		try {
+			std::array<Light, 4> up{};
+			std::size_t          count = 0;
+			for (auto* caster : a_actor->GetActorRuntimeData().magicCasters) {
+				if (caster && caster->light && count < up.size()) {
+					up[count++] = caster->light;
+				}
+			}
+			if (count == 0 || gSaveLoading.load(std::memory_order_acquire)) {
+				return;
+			}
+			if (const auto* tasks = SKSE::GetTaskInterface()) {
+				tasks->AddTask([id = a_actor->GetFormID(), up, count]() {
+					for (std::size_t i = 0; i < count; ++i) {
+						PutOut(id, up[i]);
+					}
+				});
+			}
+		} catch (...) {
+		}
+	}
+
+	// a character's 3D let go: Disable, a cell's unload and a replaced body come through this slot (the plugin framework section 7a)
+	struct Set3D
+	{
+		static void Thunk(RE::Character* a_this, RE::NiAVObject* a_object, bool a_queue3DTasks)
+		{
+			original(a_this, a_object, a_queue3DTasks);
+			if (!a_object && a_this) {
+				Left(a_this);
+			}
 		}
 		static inline REL::Relocation<decltype(&Thunk)> original{};
 	};
 
-	void Install()
+	void OnMessage(SKSE::MessagingInterface::Message* a_message) noexcept
 	{
-		if (const auto game = REL::Module::get().version(); game != REL::Version{ 1, 6, 1170, 0 }) {
-			SKSE::log::warn("not installed: written for Skyrim 1.6.1170 only, and this game is {}", game.string("."));
-			return;
-		}
-		const auto                                   erase = REL::Offset(Game::kErase).address();
-		const std::pair<std::uintptr_t, const char*> sites[]{ { REL::Offset(Game::kPass).address() + Game::kPassCall, "the per-light pass" },
-			{ REL::Offset(Game::kDrain).address() + Game::kDrainCall, "the RemoveLight queue drain" } };
-		for (const auto& [site, name] : sites) {
-			std::array<std::uint8_t, 5> bytes{};
-			std::memcpy(bytes.data(), reinterpret_cast<const void*>(site), bytes.size());
-			if (SiteMath::CallTarget(bytes, site) != erase) {
-				SKSE::log::warn("not installed: {} no longer holds the game's call onto the erase (another plugin's hook there?)", name);
+		try {
+			if (!a_message) {
 				return;
 			}
+			switch (a_message->type) {
+			case SKSE::MessagingInterface::kPreLoadGame:
+				gSaveLoading.store(true, std::memory_order_release);
+				break;
+			case SKSE::MessagingInterface::kPostLoadGame:
+				gSaveLoading.store(false, std::memory_order_release);
+				break;
+			case SKSE::MessagingInterface::kSaveGame:
+				SKSE::log::info("saved: {} light(s) taken off the floors, {} casting light(s) put out since the last save",
+					FloorLightFix::Installed() ? FloorLightFix::TakeCleared() : 0, gCastOut.exchange(0));
+				break;
+			default:
+				break;
+			}
+		} catch (...) {
 		}
-		gClearGeometries = REL::Relocation<void(RE::BSLight*)>{ REL::Offset(Game::kClear).address() };
-		// the original is in place before either call points at the thunk; both sites were read calling this same erase
-		Erase::original = REL::Relocation<decltype(&Erase::Thunk)>{ erase };
-		auto& trampoline = SKSE::GetTrampoline();
-		for (const auto& site : sites) {
-			static_cast<void>(trampoline.write_call<5>(site.first, Erase::Thunk));
-		}
-		SKSE::log::info("installed at {} and {}", sites[0].second, sites[1].second);
 	}
 }
 
@@ -74,16 +131,22 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	try {
 		SKSE::InitInfo info{};
 		info.trampoline = true;
-		info.trampolineSize = 64;
+		info.trampolineSize = FloorLightFix::kTrampolineBytes;
 		SKSE::Init(a_skse, info);
 		// the wrong game: loaded but idle (a false here adds SKSE's own "exit game?" box over the guard's)
-		if (!RuntimeGuard::RightGame("Floor Light Fix", "Floor Light Fix", "")) {
+		if (!RuntimeGuard::RightGame("Lingering Light Fix", "Lingering Light Fix", "")) {
 			return true;
 		}
-		Install();
+		FloorLightFix::Install();
+		REL::Relocation<std::uintptr_t> character{ RE::VTABLE_Character[0] };
+		Set3D::original = REL::Relocation<decltype(&Set3D::Thunk)>{ character.write_vfunc(0x6C, Set3D::Thunk) };
+		SKSE::log::info("casting lights: watching every character's body leaving");
+		if (const auto* messaging = SKSE::GetMessagingInterface()) {
+			static_cast<void>(messaging->RegisterListener(OnMessage));
+		}
 	} catch (...) {
 		try {
-			SKSE::log::error("the install stopped on an exception (low memory?): the fix may be in at both sites, one or none");
+			SKSE::log::error("the plugin's load stopped on an exception (low memory?)");
 		} catch (...) {
 		}
 	}
