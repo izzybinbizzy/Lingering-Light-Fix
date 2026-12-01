@@ -33,15 +33,18 @@ jobs:
         run: |
           set GITHUB_ACTIONS=
           build.bat
-      - name: Check the DLL from outside
+      - name: Check the DLLs from outside
         shell: pwsh
         run: |
-          $dll = Get-ChildItem build -Recurse -Filter LingeringLightFix.dll | Select-Object -First 1
-          if (-not $dll) { throw "LingeringLightFix.dll was not built" }
-          $exports = dumpbin /nologo /exports $dll.FullName | Out-String
-          foreach ($name in 'SKSEPlugin_Load', 'SKSEPlugin_Version') {
-            if ($exports -notmatch $name) { throw "LingeringLightFix.dll does not export $name" }
+          foreach ($pair in @(@('build', 'LingeringLightFix.dll'), @('logger/build', 'LingeringLightLogger.dll'))) {
+            $file = $pair[1]
+            $dll = Get-ChildItem $pair[0] -Recurse -Filter $file | Select-Object -First 1
+            if (-not $dll) { throw "$file was not built" }
+            $exports = dumpbin /nologo /exports $dll.FullName | Out-String
+            foreach ($name in 'SKSEPlugin_Load', 'SKSEPlugin_Version') {
+              if ($exports -notmatch $name) { throw "$file does not export $name" }
+            }
+            $deps = dumpbin /nologo /dependents $dll.FullName | Out-String
+            if ($deps -match '(?i)(msvcp140|vcruntime140)\.dll') { throw "$file needs the Visual C++ runtime DLLs (expected the static runtime)" }
+            "### ${file}: $([math]::Round($dll.Length / 1KB)) KB, exports SKSEPlugin_Load and SKSEPlugin_Version, static runtime" >> $env:GITHUB_STEP_SUMMARY
           }
-          $deps = dumpbin /nologo /dependents $dll.FullName | Out-String
-          if ($deps -match '(?i)(msvcp140|vcruntime140)\.dll') { throw "LingeringLightFix.dll needs the Visual C++ runtime DLLs (expected the static runtime)" }
-          "### LingeringLightFix.dll: $([math]::Round($dll.Length / 1KB)) KB, exports SKSEPlugin_Load and SKSEPlugin_Version, static runtime" >> $env:GITHUB_STEP_SUMMARY
