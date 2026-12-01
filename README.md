@@ -2,9 +2,9 @@
 
 Copyright (C) 2026 izzydoingit. GPL-3.0-or-later, see `LICENSE`.
 
-The source of an engine fix for Skyrim, offered to Engine Fixes as a pull request. There is no Nexus mod and no download of
-this plugin: the repository holds the fix as a working SKSE plugin, its off-game tests and a debugging logger. No plugin
-file, no scripts, no settings, nothing in the save.
+The source of an engine fix for Skyrim. The fix lives inside the author's five lighting mods and is offered to aers' Engine
+Fixes as a pull request; it has no download of its own. The repository holds it as a working SKSE plugin, its off-game
+tests and a debugging logger. No plugin file, no scripts, no settings, nothing in the save.
 
 ## The bugs
 - When a light leaves the scene (a torch put away, a spell's light gone, a character removed), the game erases it from the
