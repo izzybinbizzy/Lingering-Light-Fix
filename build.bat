@@ -7,11 +7,11 @@ xmake f -y -m releasedbg || exit /b 1
 xmake -y || exit /b 1
 xmake build -y testfloor || exit /b 1
 build\windows\x64\releasedbg\testfloor.exe || exit /b 1
-rem the logger is its own xmake project; it builds on the same CommonLib checkout, linked into its lib folder
+rem the logger is its own xmake project (-P . keeps xmake on it, not on the configured project above); it builds on the same CommonLib checkout, linked into its lib folder
 if not exist "logger\lib" mkdir "logger\lib"
 if not exist "logger\lib\commonlibsse-ng" mklink /J "logger\lib\commonlibsse-ng" "%~dp0lib\commonlibsse-ng" || exit /b 1
 pushd logger
-xmake f -y -m releasedbg || (popd & exit /b 1)
-xmake -y || (popd & exit /b 1)
+xmake f -P . -y -m releasedbg || (popd & exit /b 1)
+xmake -P . -y || (popd & exit /b 1)
 popd
 dir /s /b build\*.dll logger\build\*.dll
