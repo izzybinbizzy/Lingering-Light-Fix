@@ -1,8 +1,10 @@
-# Lingering Light Fix - SKSE plugin
+# Lingering Light Fix - SKSE plugin source
 
 Copyright (C) 2026 izzydoingit. GPL-3.0-or-later, see `LICENSE`.
 
-An engine fix for Skyrim: no plugin file, no scripts, no settings, nothing in the save.
+The source of an engine fix for Skyrim, offered to Engine Fixes as a pull request. There is no Nexus mod and no download of
+this plugin: the repository holds the fix as a working SKSE plugin, its off-game tests and a debugging logger. No plugin
+file, no scripts, no settings, nothing in the save.
 
 ## The bugs
 - When a light leaves the scene (a torch put away, a spell's light gone, a character removed), the game erases it from the
@@ -24,10 +26,10 @@ An engine fix for Skyrim: no plugin file, no scripts, no settings, nothing in th
   then with the caster holding the light again. Nothing is held across a save load.
 - At each save, one log line counts the lights taken off the floors and the casting lights put out since the last save.
 
-## Requires
-SKSE and Address Library for SKSE Plugins. Skyrim 1.5.97, 1.6.1170 and 1.7.104, the builds whose code was read in their
-own exe; on any other build the plugin loads, installs no hook, makes no Address Library lookup and says why in its log.
-No VR build: on Skyrim VR a box names the problem and the plugin stays off.
+## Game builds
+Built on SKSE and Address Library for SKSE Plugins. Skyrim 1.5.97, 1.6.1170 and 1.7.104, the builds whose code was read in
+their own exe; on any other build the plugin loads, installs no hook, makes no Address Library lookup and says why in its
+log. No VR build: on Skyrim VR a box names the problem and the plugin stays off.
 
 ## Building
 `build.bat` (git, xmake 3 and the Visual Studio C++ tools): CommonLib at the pinned commit, the DLL, then the off-game
@@ -36,11 +38,11 @@ checked by `src/FloorLightChecks.h`), then the logger below.
 
 ## Lingering Light Logger (`logger/`)
 A debugging plugin for this fix, built from `logger/` (its own xmake project; `build.bat` builds it on the same CommonLib
-checkout). It is no download of the mod: the author sends it to a player who reports a light left on the floors. After
+checkout). It is no download: when a player reports a light left on the floors, it is built from `logger/` and sent. After
 every plugin has loaded it hooks the same two erase calls, in front of the fix, and the light classes' destructors, and
 writes `LingeringLightLogger.log`: each light the scene drops while surfaces still list it and something else still holds
 it for half a second or more - its name, its node, the reference and plugin it belongs to, its place, radius and color,
 how many surfaces listed it - with how long it stayed and the modules on the call stack that let go of it; at each save,
 the lights still held. It changes nothing in the game, but adds work to each removal of a light something still holds
-(the description is written there), so it is installed only while a report is looked into. Same requirements and game
-builds as the fix.
+(the description is written there), so it is installed only while a report is looked into. The same game builds as the
+fix.
